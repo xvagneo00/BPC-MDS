@@ -1,0 +1,27 @@
+srt://192.168.1.100:10000?mode=caller&latency=200000&passphrase=MDS-TajneHeslo&pbkeylen=32
+
+package main
+
+import (
+    "fmt"
+    "time"
+    "math/rand"
+)
+
+func init() {
+    rand.Seed(time.Now().UnixNano())
+}
+
+var letters = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+func randSeq(n int) string {
+    b := make([]rune, n)
+    for i := range b {
+        b[i] = letters[rand.Intn(len(letters))]
+    }
+    return string(b)
+}
+
+func main() {
+    fmt.Println(randSeq(10))
+}
