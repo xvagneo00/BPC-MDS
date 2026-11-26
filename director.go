@@ -19,81 +19,85 @@ import (
 	"github.com/andreykaipov/goobs"
 	goobs_typedefs "github.com/andreykaipov/goobs/api/typedefs"
 
-	//goobs_inputs "github.com/andreykaipov/goobs/api/requests/inputs"
+	goobs_inputs "github.com/andreykaipov/goobs/api/requests/inputs"
+	goobs_sceneitems "github.com/andreykaipov/goobs/api/requests/sceneitems"
 	goobs_scenes "github.com/andreykaipov/goobs/api/requests/scenes"
 	goobs_sources "github.com/andreykaipov/goobs/api/requests/sources"
-	goobs_ui "github.com/andreykaipov/goobs/api/requests/ui"
 )
 
-var client *goobs.Client
-
-const itemrowf = `					<tr><td>%s</td><td>%v</td></tr>
-`
-const itemf = `		<div class="container text-center border m-6 p-2 w-25 h-25">
-			<img src="%s" class="img-fluid border">
-			<div><h3>%%s</h3></div>
-			<table class="table">
-				<thead>
-					<tr>
-						<th scope="col">name</th>
-						<th scope="col">value</th>
-					</tr>
-				</thead>
-				<tbody>
-%s
-				</tbody>
-			</table>
+const itemf = `		<div class="container text-center border %%%%s m-6 p-2 w-25">
+			<button type="submit" form="form" name="change" value="%d" class="nobtn">
+				<img src="%%s" class="img-fluid border">
+			</button>
+			<div class="m-3"><h3>%s</h3></div>
+			<div class="m-3"><input type="text" class="w-75" onfocus="this.select()" value="%s" readonly></div>
+			<div class="m-3"><button type="submit" form="form" name="remove" value="%d" class="btn">Remove</button></div>
 		</div>
 `
 
-const addbtnf = `		<div class="container text-center border m-6 p-2 w-25 h-10">
-			<button type="submit" form="form" name="add" value="%s" class="btn w-100 h-100"><h1>+</h1></button>
+const addbtnf = `		<div class="container text-center border m-6 p-2 w-25 min-h-15">
+			<button type="submit" form="form" name="add" value="%v" class="btn w-100 h-100"><h1>+</h1></button>
 		</div>
 `
 
 const pagef = `<!DOCTYPE html>
 <html>
 <head>
-	<!--<meta http-equiv="refresh" content="3">-->
+	<meta http-equiv="refresh" content="3">
 	<link href="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.1/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-B/GM4XqrwHnWXNOWMbloTmrYXZg10cakYGmpfsR/bbzQ6JAJI4ihuyADKLnBgrCe" crossorigin="anonymous">
 	<style>
-		.h-10 {
-			height: 10rem;
+		.min-h-15 {
+			min-height: 15rem;
+		}
+		.nobtn {
+			background: none;
+			border: none;
+			padding: 0;
+			cursor: pointer;
 		}
 	</style>
 	<title>Director</title>
 </head>
 <body class="m-5">
-	<div class="d-flex flex-wrap justify-content-center">
+	<div class="container text-center">
+		<form method="post" action="">
+			<input type="text" name="info" class="form-control" value="%s">
+		</form>
+	</div>
+	<div class="d-flex flex-wrap justify-content-center align-content-stretch">
 %s
 	</div>
 	<form id="form" method="post" action=""></form>
 </body>
 </html>`
 
+const currspeakerborder = "border-success border-5"
+const srtre = `^srt://0\.0\.0\.0:[0-9]{1,5}\?mode=listener&latency=200000&passphrase=([a-zA-Z0-9]+)&pbkeylen=32$`
+const srtcallerf = "srt://SERVERADDRESS:%d?mode=caller&latency=200000&passphrase=%s&pbkeylen=32"
+const srtlistenerf = "srt://0.0.0.0:%d?mode=listener&latency=200000&passphrase=%s&pbkeylen=32"
+const srtfirstport = 10000
+const passwdlen = 12
 const speakerscenef = "Speaker %d"
+const srtinputf = speakerscenef + " SRT"
 const speakerscenere = "^Speaker ([0-9]+)$"
+const infoscene = "Info"
+const infoinput = infoscene + " text"
 
 var page atomic.Value
+var infotext atomic.Value
+var currspeaker atomic.Int64
+var infouuid string
 var mu sync.Mutex
+var client *goobs.Client
 
 type speaker struct {
 	scene string
+	input string
 	itemf string
 	item  string
 }
 
 var speakers []speaker
-
-//NOTE: MT unsafe
-func makescreenshot(uuid string) (string, error) {
-	params := goobs_sources.NewGetSourceScreenshotParams().WithSourceUuid(uuid).WithImageCompressionQuality(-1).WithImageFormat("png")
-	screenshot, err := client.Sources.GetSourceScreenshot(params)
-	if err != nil {
-		return "", err
-	}
-	return screenshot.ImageData, nil
-}
 
 var chars = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 
@@ -107,50 +111,49 @@ func randompasswd(n int) string {
 
 func render() {
 	var items strings.Builder
+	curri := int(currspeaker.Load())
 	mu.Lock()
-	for _, v := range speakers {
-		items.WriteString(v.item)
+	for i, v := range speakers {
+		if v.scene == "" {
+			items.WriteString(fmt.Sprintf(addbtnf, i))
+		} else {
+			curr := ""
+			if i == curri {
+				curr = currspeakerborder
+			}
+			items.WriteString(fmt.Sprintf(v.item, curr))
+		}
 	}
 	mu.Unlock()
 	items.WriteString(fmt.Sprintf(addbtnf, "last"))
-	page.Store(fmt.Sprintf(pagef, items.String()))
-	/*
-		for {
-			mu.Lock()
-			list, err := client.Inputs.GetInputList()
-			mu.Unlock()
-			if err != nil {
-				log.Fatal(err)
-			}
-			var items strings.Builder
-			for _, v := range list.Inputs {
-				params := goobs_inputs.NewGetInputSettingsParams().WithInputUuid(v.InputUuid)
-				mu.Lock()
-				settings, err := client.Inputs.GetInputSettings(params)
-				mu.Unlock()
-				if err != nil {
-					log.Fatal(err)
-				}
-				var rows strings.Builder
-				for l, w := range settings.InputSettings {
-					rows.WriteString(fmt.Sprintf(itemrowf, l, w))
-				}
-				screenshot, _ := makescreenshot(v.InputUuid)
-				items.WriteString(fmt.Sprintf(itemf, screenshot, v.InputName, rows.String()))
-			}
-
-			page.Store(fmt.Sprintf(pagef, items.String()))
-			time.Sleep(5 * time.Second)
-		}
-	*/
+	page.Store(fmt.Sprintf(pagef, infotext.Load().(string), items.String()))
 }
+
+var killmetest bool = false
 
 func getscreenshots() {
 	for {
 		mu.Lock()
-		for _, v := range speakers {
-			screenshot, _ := makescreenshot(v.scene)
-			v.item = fmt.Sprintf(v.itemf, screenshot)
+		for i, v := range speakers {
+			if v.scene == "" {
+				continue
+			}
+
+			screenparams := goobs_sources.NewGetSourceScreenshotParams().WithSourceUuid(v.scene).WithImageCompressionQuality(-1).WithImageFormat("png")
+			screenshot, err := client.Sources.GetSourceScreenshot(screenparams)
+			if err != nil {
+				log.Fatal(err)
+			}
+
+			/*
+				statusparams := goobs_mediainputs.NewGetMediaInputStatusParams().WithInputName(v.input)
+				status, err := client.MediaInputs.GetMediaInputStatus(statusparams)
+				if err != nil {
+					log.Fatal(err)
+				}
+			*/
+
+			speakers[i].item = fmt.Sprintf(v.itemf, screenshot.ImageData)
 		}
 		mu.Unlock()
 		render()
@@ -165,16 +168,47 @@ func add(index int) {
 
 	if i == -1 {
 		i = len(speakers)
-	} else if i < 0 || i >= len(speakers) {
+	} else if i < 0 || i >= len(speakers) || speakers[i].scene != "" {
 		mu.Unlock()
 		return
 	}
 
-	params := goobs_scenes.NewCreateSceneParams().WithSceneName(fmt.Sprintf(speakerscenef, i))
-	//newscene, err := client.Scenes.CreateScene(params)
-	_, err := client.Scenes.CreateScene(params)
+	scenename := fmt.Sprintf(speakerscenef, i)
+	sceneparams := goobs_scenes.NewCreateSceneParams().WithSceneName(scenename)
+	newscene, err := client.Scenes.CreateScene(sceneparams)
 	if err != nil {
 		log.Fatal(err)
+	}
+
+	passwd := randompasswd(passwdlen)
+	input := fmt.Sprintf(srtinputf, i)
+	settings := make(map[string]any)
+	settings["is_local_file"] = false
+	settings["input"] = fmt.Sprintf(srtlistenerf, srtfirstport+i, passwd)
+	settings["input_format"] = "mpegts"
+	inputparams := goobs_inputs.NewCreateInputParams().WithInputKind("ffmpeg_source").WithInputName(input).WithInputSettings(settings).WithSceneUuid(newscene.SceneUuid)
+	_, err = client.Inputs.CreateInput(inputparams)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	itemparams := goobs_sceneitems.NewCreateSceneItemParams().WithSceneUuid(newscene.SceneUuid).WithSourceUuid(infouuid)
+	_, err = client.SceneItems.CreateSceneItem(itemparams)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	s := speaker{
+		scene: newscene.SceneUuid,
+		input: input,
+		itemf: fmt.Sprintf(itemf, i, scenename, fmt.Sprintf(srtcallerf, srtfirstport+i, passwd), i)}
+	// getscreenshots might not have been called yet
+	s.item = fmt.Sprintf(s.itemf, "")
+
+	if index == -1 {
+		speakers = append(speakers, s)
+	} else {
+		speakers[i] = s
 	}
 
 	mu.Unlock()
@@ -191,32 +225,76 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		for k, _ := range r.PostForm {
 			val := r.PostForm.Get(k)
 			switch k {
-			case "transit":
-				if r.PostForm.Get(k) == "transit" {
-					mu.Lock()
-					_, err := client.Transitions.TriggerStudioModeTransition()
-					mu.Unlock()
-					if err != nil {
-						http.Error(w, err.Error(), http.StatusInternalServerError)
-						return
+			case "add":
+				if val == "last" {
+					add(-1)
+				} else {
+					if index, err := strconv.Atoi(val); err == nil {
+						add(index)
 					}
 				}
-			case "studiomode":
-				params := goobs_ui.NewSetStudioModeEnabledParams().WithStudioModeEnabled(r.PostForm.Get(k) == "enable")
+			case "remove":
+				if index, err := strconv.Atoi(val); err == nil {
+					mu.Lock()
+					if index >= 0 && index < len(speakers) {
+						inputparams := goobs_inputs.NewRemoveInputParams().WithInputName(speakers[index].input)
+						_, err := client.Inputs.RemoveInput(inputparams)
+						if err != nil {
+							mu.Unlock()
+							http.Error(w, err.Error(), http.StatusInternalServerError)
+							return
+						}
+						sceneparams := goobs_scenes.NewRemoveSceneParams().WithSceneUuid(speakers[index].scene)
+						_, err = client.Scenes.RemoveScene(sceneparams)
+						if err != nil {
+							mu.Unlock()
+							http.Error(w, err.Error(), http.StatusInternalServerError)
+							return
+						}
+						speakers[index] = speaker{}
+						var i int
+						for i = len(speakers) - 1; i >= 0; i-- {
+							if speakers[i].scene != "" {
+								break
+							}
+						}
+						speakers = speakers[:i+1]
+					}
+					mu.Unlock()
+					render()
+				}
+			case "change":
+				if index, err := strconv.Atoi(val); err == nil {
+					mu.Lock()
+					if index >= 0 && index < len(speakers) {
+						params := goobs_scenes.NewSetCurrentProgramSceneParams().WithSceneUuid(speakers[index].scene)
+						_, err := client.Scenes.SetCurrentProgramScene(params)
+						if err != nil {
+							mu.Unlock()
+							http.Error(w, err.Error(), http.StatusInternalServerError)
+							return
+						}
+						currspeaker.Store(int64(index))
+					}
+					mu.Unlock()
+					render()
+				}
+			case "info":
+				infotext.Store(val)
+				settings := make(map[string]any)
+				settings["text"] = val
+				params := goobs_inputs.NewSetInputSettingsParams().WithInputName(infoinput).WithInputSettings(settings)
 				mu.Lock()
-				_, err := client.Ui.SetStudioModeEnabled(params)
+				_, err := client.Inputs.SetInputSettings(params)
 				mu.Unlock()
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
 				}
-			case "add":
-				if val == "last" {
-					add(-1)
-				}
+				render()
 			}
 
-			log.Print(k)
+			log.Printf("Action: %-6s => %s", k, val)
 		}
 	}
 
@@ -260,10 +338,18 @@ func main() {
 
 	list, _ := client.Scenes.GetSceneList()
 	slices.SortFunc(list.Scenes, comparescenes)
-	re := regexp.MustCompile(speakerscenere)
+	rescene := regexp.MustCompile(speakerscenere)
+	resrt := regexp.MustCompile(srtre)
 	i := 0
+	currspeaker.Store(-1)
 	for _, v := range list.Scenes {
-		match := re.FindStringSubmatch(v.SceneName)
+		if v.SceneName == infoscene {
+			infouuid = v.SceneUuid
+			log.Print("Info scene UUID: ", infouuid)
+			continue
+		}
+
+		match := rescene.FindStringSubmatch(v.SceneName)
 		if match == nil {
 			continue
 		}
@@ -276,13 +362,41 @@ func main() {
 			speakers = append(speakers, speaker{})
 		}
 
-		speakers = append(speakers, speaker{scene: v.SceneUuid})
+		if v.SceneUuid == list.CurrentProgramSceneUuid {
+			currspeaker.Store(int64(i))
+			log.Print(v.SceneName, " is the current scene")
+		}
+
+		input := fmt.Sprintf(srtinputf, i)
+		params := goobs_inputs.NewGetInputSettingsParams().WithInputName(input)
+		settings, err := client.Inputs.GetInputSettings(params)
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		match = resrt.FindStringSubmatch(settings.InputSettings["input"].(string))
+		if match == nil {
+			log.Fatal("I ain't fixing that")
+		}
+
+		speakers = append(speakers, speaker{
+			scene: v.SceneUuid,
+			input: input,
+			itemf: fmt.Sprintf(itemf, i, v.SceneName, fmt.Sprintf(srtcallerf, srtfirstport+i, match[1]), i)})
 		i++
 	}
 
-	for _, v := range speakers {
-		fmt.Println(v.scene)
+	if infouuid == "" {
+		log.Fatal("Static info scene not found")
 	}
+
+	params := goobs_inputs.NewGetInputSettingsParams().WithInputName(infoinput)
+	settings, err := client.Inputs.GetInputSettings(params)
+	if err != nil {
+		log.Fatal(err)
+	}
+	infotext.Store(settings.InputSettings["text"].(string))
+	log.Print("Loaded info text: ", infotext.Load().(string))
 
 	page.Store("")
 	go getscreenshots()
