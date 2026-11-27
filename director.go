@@ -30,7 +30,7 @@ const itemf = `		<div class="container text-center border %%%%s m-6 p-2 w-25">
 				<img src="%%s" class="img-fluid border">
 			</button>
 			<div class="m-3"><h3>%s</h3></div>
-			<div class="m-3"><input type="text" class="w-75" onfocus="this.select()" value="%s" readonly></div>
+			<div class="m-3"><input type="text" class="w-75 stoprefresh" onfocus="this.select()" value="%s" readonly></div>
 			<div class="m-3"><button type="submit" form="form" name="remove" value="%d" class="btn">Remove</button></div>
 		</div>
 `
@@ -43,7 +43,7 @@ const addbtnf = `		<div class="container text-center border m-6 p-2 w-25 min-h-1
 const pagef = `<!DOCTYPE html>
 <html>
 <head>
-	<meta http-equiv="refresh" content="3">
+	<!--<meta http-equiv="refresh" content="3">-->
 	<link href="https://cdn.jsdelivr.net/npm/bootstrap@6.0.0-alpha.1/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-B/GM4XqrwHnWXNOWMbloTmrYXZg10cakYGmpfsR/bbzQ6JAJI4ihuyADKLnBgrCe" crossorigin="anonymous">
 	<style>
 		.min-h-15 {
@@ -61,13 +61,38 @@ const pagef = `<!DOCTYPE html>
 <body class="m-5">
 	<div class="container text-center">
 		<form method="post" action="">
-			<input type="text" name="info" class="form-control" value="%s">
+			<input type="text" name="info" class="form-control stoprefresh" value="%s">
 		</form>
 	</div>
 	<div class="d-flex flex-wrap justify-content-center align-content-stretch">
 %s
 	</div>
 	<form id="form" method="post" action=""></form>
+	<script type="text/javascript">
+		var shouldrefresh = true;
+		Array.from(document.getElementsByClassName("stoprefresh")).forEach(function(el) {
+			const origonfocus = el.onfocus;
+			const origonblur = el.onblur;
+			el.onfocus = function() {
+				if (origonfocus != null) {
+					origonfocus.call(this);
+				}
+				shouldrefresh = false;
+			};
+			el.onblur = function() {
+				if (origonblur != null) {
+					origonblur.call(this);
+				}
+				shouldrefresh = true;
+			};
+		});
+		setInterval(function() {
+			if (shouldrefresh) {
+				//document.location.reload(true);
+				window.location.href = window.location.href;
+			}
+		}, 2500);
+	</script>
 </body>
 </html>`
 
@@ -186,6 +211,7 @@ func add(index int) {
 	settings["is_local_file"] = false
 	settings["input"] = fmt.Sprintf(srtlistenerf, srtfirstport+i, passwd)
 	settings["input_format"] = "mpegts"
+	settings["restart_on_activate"] = false
 	inputparams := goobs_inputs.NewCreateInputParams().WithInputKind("ffmpeg_source").WithInputName(input).WithInputSettings(settings).WithSceneUuid(newscene.SceneUuid)
 	_, err = client.Inputs.CreateInput(inputparams)
 	if err != nil {
