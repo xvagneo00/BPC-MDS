@@ -56,6 +56,34 @@ const pagef = `<!DOCTYPE html>
 			cursor: pointer;
 		}
 	</style>
+	<script type="text/javascript">
+		var shouldrefresh = true;
+
+		document.addEventListener("DOMContentLoaded", function(event) {
+			Array.from(document.getElementsByClassName("stoprefresh")).forEach(function(el) {
+				const origonfocus = el.onfocus;
+				const origonblur = el.onblur;
+				el.onfocus = function() {
+					if (origonfocus != null) {
+						origonfocus.call(this);
+					}
+					shouldrefresh = false;
+				};
+				el.onblur = function() {
+					if (origonblur != null) {
+						origonblur.call(this);
+					}
+					shouldrefresh = true;
+				};
+			});
+			setInterval(function() {
+				if (shouldrefresh) {
+					window.history.replaceState(null, null, window.location.href);
+					document.location.reload();
+				}
+			}, 2500);
+		});
+	</script>
 	<title>Director</title>
 </head>
 <body class="m-5">
@@ -68,31 +96,6 @@ const pagef = `<!DOCTYPE html>
 %s
 	</div>
 	<form id="form" method="post" action=""></form>
-	<script type="text/javascript">
-		var shouldrefresh = true;
-		Array.from(document.getElementsByClassName("stoprefresh")).forEach(function(el) {
-			const origonfocus = el.onfocus;
-			const origonblur = el.onblur;
-			el.onfocus = function() {
-				if (origonfocus != null) {
-					origonfocus.call(this);
-				}
-				shouldrefresh = false;
-			};
-			el.onblur = function() {
-				if (origonblur != null) {
-					origonblur.call(this);
-				}
-				shouldrefresh = true;
-			};
-		});
-		setInterval(function() {
-			if (shouldrefresh) {
-				//document.location.reload(true);
-				window.location.href = window.location.href;
-			}
-		}, 2500);
-	</script>
 </body>
 </html>`
 
